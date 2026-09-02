@@ -26,7 +26,6 @@ function Tmin = computeMinThrustGivenWd(uav, wd)
 %   2. Project the gyroscopic torque cross(wd, J*wd) onto rotor space:
 %        vp = Ginv * cross(wd, J*wd)
 %   3. Compute the orientation coefficients vn from rotor geometry.
-%   4. Find the minimum shift cmin such that vp + cmin*vn >= 0.
 %   5. Convert the shifted rotor speed vector to a minimum thrust value.
 %
 % EXAMPLE
@@ -57,7 +56,6 @@ function Tmin = computeMinThrustGivenWd(uav, wd)
     %% --- Minimum shift to ensure non-negative rotor speeds --------------
     cmin = max(-vp ./ vn);
     s    = vp + cmin * vn;
-    s    = s - min(s) * ones(4, 1);   % shift so minimum entry is zero
 
     %% --- Convert to minimum thrust command ------------------------------
     Tmin = uav.ar * sum(sqrt(s));

@@ -98,6 +98,7 @@ function dx = quadODE(t, x, uav, qd, T) %#ok<INUSL>
 
     %% --- Level-2: attitude error and rate reference ---------------------
     qe = QuaternionTools.multiplication(QuaternionTools.inverse(qd), q);
+    qe = qe / norm(qe);
     wd = -uav.Kpq * QuaternionTools.sign(qe(1)) * QuaternionTools.imag(qe);
     wd = min(max(wd, -uav.wdmax), uav.wdmax); % Clip between -wdmax, wdmax
 
@@ -107,6 +108,7 @@ function dx = quadODE(t, x, uav, qd, T) %#ok<INUSL>
     tau_z = -uav.kp_wz*(w(3) - wd(3)) - uav.ki_wz*z(3) - uav.kd_wz*alpha(3);
 
     PWM = uav.M * [tau_x; tau_y; tau_z; T];
+    PWM = min(max(PWM, 0), 1);
 
     %% --- Aerodynamic forces and torques ---------------------------------
     torqueForce = uav.G * wr.^2;
