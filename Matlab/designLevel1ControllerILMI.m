@@ -9,17 +9,17 @@ function K = designLevel1ControllerILMI(A, B, C, Q, isStructured)
 %       u = -K y,   y = C x,   dx/dt = A x + B u
 %
 %   using an iterative LMI (iLMI) algorithm.  At each iteration the
-%   algorithm (i) minimises alpha (the closed-loop decay-rate margin) via
+%   algorithm (i) minimizes alpha (the closed-loop decay-rate margin) via
 %   bisection over an LMI feasibility problem, and (ii) updates the
-%   Lyapunov variable X by minimising trace(P) subject to the same LMI.
-%   Convergence is declared when alpha < 0 (stabilising K found) or when
+%   Lyapunov variable X by minimizing trace(P) subject to the same LMI.
+%   Convergence is declared when alpha < 0 (stabilizing K found) or when
 %   X stops changing (no solution available).
 %
 % INPUTS
 %   A            - (n×n) system matrix
 %   B            - (n×m) input matrix
 %   C            - (p×n) output matrix
-%   Q            - (n×n) positive-definite weight for the CARE initialisation
+%   Q            - (n×n) positive-definite weight for the CARE initialization
 %   isStructured - logical flag:
 %                    true  → K is block-diagonal PID structure  (3×9)
 %                              K = [diag(Kp), diag(Ki), diag(Kd)]
@@ -62,16 +62,16 @@ function K = designLevel1ControllerILMI(A, B, C, Q, isStructured)
     %% --- Main iLMI loop -------------------------------------------------
     while true
 
-        % Step 1 — minimise alpha (bisection over LMI feasibility)
+        % Step 1 — minimize alpha (bisection over LMI feasibility)
         [alpha, ~, K] = minimize_alpha(A, B, C, X, isStructured);
         fprintf('  [iLMI] alpha = %.6f\n', alpha);
 
         if alpha < 0
-            fprintf('  [iLMI] Stabilising K found (alpha = %.6f).\n', alpha);
+            fprintf('  [iLMI] Stabilizing K found (alpha = %.6f).\n', alpha);
             break;
         end
 
-        % Step 2 — update X by minimising trace(P)
+        % Step 2 — update X by minimizing trace(P)
         [~, P_star] = minimize_trace(A, B, C, X, alpha, isStructured);
 
         if norm(X - P_star, 2) < 1e-3
@@ -156,7 +156,7 @@ end
 
 % ==========================================================================
 function [prob, P] = minimize_trace(A, B, C, X, alpha, isStructured)
-% MINIMIZE_TRACE  Minimise trace(P) subject to the SOF-LMI at fixed alpha.
+% MINIMIZE_TRACE  Minimize trace(P) subject to the SOF-LMI at fixed alpha.
 
     n = size(A, 2);
     m = size(B, 2);

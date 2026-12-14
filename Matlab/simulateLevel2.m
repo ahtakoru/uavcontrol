@@ -28,7 +28,7 @@ function [t, p, v, q, w, wr, z, wf, alpha] = simulateLevel2(uav, tspan, x2_init,
 %   t      - (N×1)  time vector                (s)
 %   p      - (N×3)  position trajectory        (m)
 %   v      - (N×3)  velocity trajectory        (m/s)
-%   q      - (N×4)  quaternion trajectory      (—,  re-normalised)
+%   q      - (N×4)  quaternion trajectory      (—,  re-normalized)
 %   w      - (N×3)  angular rate trajectory    (rad/s)
 %   wr     - (N×4)  rotor speed trajectory     (rad/s)
 %   z      - (N×3)  integrator trajectory      (rad)
@@ -41,14 +41,14 @@ function [t, p, v, q, w, wr, z, wf, alpha] = simulateLevel2(uav, tspan, x2_init,
 %   x2_init = [zeros(6,1); qd; zeros(16,1)];
 %   [t, p, v, q, w, wr, z, wf, alpha] = simulateLevel2(uav, [0 10], x2_init, qd, 0.5);
 %
-% See also: SETDEFAULTPARAMS, LINEARIZEDMATRICESLEVEL2, QUATERNIONTOOLS
+% See also: SETDEFAULTPARAMS, LINEARIZEDMATRICESLEVEL2, TOOLS
 
 % -------------------------------------------------------------------------
 % Copyright (c) 2026 Ahmet Taha Koru
 % SPDX-License-Identifier: MIT
 % -------------------------------------------------------------------------
 
-    %% --- Normalise initial quaternion ------------------------------------
+    %% --- Normalize initial quaternion ------------------------------------
     x2_init(7:10) = x2_init(7:10) / norm(x2_init(7:10));
 
     %% --- Integrate equations of motion -----------------------------------
@@ -87,7 +87,7 @@ function dx = quadODE(t, x, uav, qd, T) %#ok<INUSL>
     %% --- Unpack state ---------------------------------------------------
     p     = x(1:3);    %#ok<NASGU>  position (unused in rotation dynamics)
     v     = x(4:6);
-    q     = x(7:10)  / norm(x(7:10));   % normalise at each ODE step
+    q     = x(7:10)  / norm(x(7:10));   % normalize at each ODE step
     w     = x(11:13);
     wr    = x(14:17);
     z     = x(18:20);
@@ -97,9 +97,9 @@ function dx = quadODE(t, x, uav, qd, T) %#ok<INUSL>
     g = 9.81;   % gravitational acceleration  (m/s²)
 
     %% --- Level-2: attitude error and rate reference ---------------------
-    qe = QuaternionTools.multiplication(QuaternionTools.inverse(qd), q);
+    qe = Tools.multiplication(Tools.inverse(qd), q);
     qe = qe / norm(qe);
-    wd = -uav.Kpq * QuaternionTools.sign(qe(1)) * QuaternionTools.imag(qe);
+    wd = -uav.Kpq * Tools.sign(qe(1)) * Tools.imag(qe);
     wd = min(max(wd, -uav.wdmax), uav.wdmax); % Clip between -wdmax, wdmax
 
     %% --- Level-1: angular rate PID control law --------------------------
@@ -117,10 +117,10 @@ function dx = quadODE(t, x, uav, qd, T) %#ok<INUSL>
 
     %% --- Nonlinear equations of motion ----------------------------------
     dp     = v;
-    dv     = -QuaternionTools.rotationMatrix(q) * f * [0; 0; 1] + uav.m * g * [0; 0; 1];
-    dq     = 0.5 * QuaternionTools.multiplication(q, QuaternionTools.embed(w));
+    dv     = -Tools.rotationMatrix(q) * f * [0; 0; 1] + uav.m * g * [0; 0; 1];
+    dq     = 0.5 * Tools.multiplication(q, Tools.embed(w));
     dw     = uav.J \ (cross(-w, uav.J*w) + tau);
-    dwr    = -uav.ar * wr + uav.br * PWM;
+    dwr    = -uav.ar * wr + uav.br * PWM - uav.dr * wr.^2;
     dz     = w - wd;
     dwf    = alpha;
     dalpha = -uav.wc^2 * wf - sqrt(2) * uav.wc * alpha + uav.wc^2 * w;

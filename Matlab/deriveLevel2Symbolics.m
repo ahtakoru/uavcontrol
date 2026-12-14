@@ -1,5 +1,5 @@
-% DERIVE_LEVEL2_SYMBOLICS  Symbolic derivation of the Level-2 attitude
-%                          control loop dynamics and linearisation.
+% DERIVELEVEL2SYMBOLICS  Symbolic derivation of the Level-2 attitude
+%                        control loop dynamics and linearization.
 %
 % PURPOSE
 %   This script derives and verifies, in closed symbolic form:
@@ -33,16 +33,21 @@
 %   Level 2:  wd   = -Kpq * qe_vec          (attitude → rate reference)
 %   Level 1:  tau  = -K1  * C1 * x1 + ...  (rate PID with Butterworth)
 %
+% ROTOR MODEL
+%   dwr = -ar*wr + br*PWM - dr*wr²     (dr: aerodynamic load coefficient)
+%   so the wr-block of Ao1 is  -ar*I - 2*dr*diag(wr*)
+%
 % VERIFICATION CHECKS (run automatically, results printed to console)
 %   Ac1c2 - Ac1c2_block(Ao1o2) = 0   open/open  block form
 %   Ac1c2 - Ac1c2_block(Ac1o2) = 0   closed/open block form
 %
 % DEPENDENCIES
 %   Symbolic Math Toolbox
-%   QuaternionTools.skew(),  QuaternionTools.multiplication(),
-%   QuaternionTools.embed(), QuaternionTools.imag()
+%   Tools.skew(),  Tools.multiplication(),
+%   Tools.embed(), Tools.imag()
 %
-% See also: DERIVE_LEVEL1_SYMBOLICS, LEVEL1_COMPACT_FORMS, COMPUTE_EQ_POINT
+% See also: DERIVELEVEL1SYMBOLICS, LINEARIZEDMATRICESLEVEL2, COMPUTELEVEL1EQPOINT,
+%           DESIGNLEVEL2CONTROLLERILMI
 
 % --------------------------------------------------------------------------
 % Copyright (c) 2024 controlUAV contributors
@@ -61,7 +66,7 @@ syms qe0 qe1 qe2 qe3 real
 
 % UAV physical parameters
 syms Jxx Jyy Jzz Jxy Jxz Jyz real
-syms ct cd ar br               real
+syms ct cd ar br dr          real
 
 % Rotor geometry (moment arms)
 syms xl1 xl2 xl3 xl4 real
@@ -125,7 +130,7 @@ wf    = [wfx; wfy; wfz];
 alpha = [alphax; alphay; alphaz];
 
 x2     = [qe; w; wr; z; wf; alpha];          % full    20×1 state vector
-x2_red = [QuaternionTools.imag(qe); w; wr; z; wf; alpha];  % reduced 19×1
+x2_red = [Tools.imag(qe); w; wr; z; wf; alpha];  % reduced 19×1
 
 % Level-1 PID gain matrix  K1 (3×9)
 Kpw = diag([kp_wx, kp_wy, kp_wz]);
@@ -160,9 +165,9 @@ taudz = -kp_wz*(wz - wd(3)) - ki_wz*zz - kd_wz*alphaz;
 PWM = M * [taudx; taudy; taudz; T];
 
 %% --- Nonlinear dynamics  fc2(x2, T) -------------------------------------
-dqe   = (sym(1)/2) * QuaternionTools.multiplication(qe, QuaternionTools.embed(w));
+dqe   = (sym(1)/2) * Tools.multiplication(qe, Tools.embed(w));
 dw    = inv(J) * (cross(-w, J*w) + Gtau*wr.^2);
-dwr   = -ar*wr + br*PWM;
+dwr   = -ar*wr + br*PWM - dr*wr.^2;
 dz    = w - wd;
 dwf   = alpha;
 dalpha = -wc^2*wf - sqrt(sym(2))*wc*alpha + wc^2*w;   % 2nd-order Butterworth
@@ -183,7 +188,7 @@ alpha_star = sym(zeros(3, 1));
 
 x2_red_star = [qe_star; w_star; wr_star; z_star; wf_star; alpha_star];
 
-%% --- Jacobian linearisation ---------------------------------------------
+%% --- Jacobian linearization ---------------------------------------------
 fprintf('Computing Jacobian of fc2_red (this may take a moment) ...\n');
 Jfc2_red = simplify(jacobian(fc2_red, x2_red));
 Ac1c2    = subs(Jfc2_red, x2_red, x2_red_star);
@@ -194,11 +199,11 @@ wd1 = sym(zeros(3, 1));
 Ao1 = sym(zeros(16, 16));
 
 % w-dot  (rows 1:3)
-Ao1(1:3,  1:3)  = inv(J) * (QuaternionTools.skew(J*wd1) - QuaternionTools.skew(wd1)*J);
+Ao1(1:3,  1:3)  = inv(J) * (Tools.skew(J*wd1) - Tools.skew(wd1)*J);
 Ao1(1:3,  4:7)  = 2 * (inv(J) * Gtau) * diag(wr_star);
 
 % wr-dot  (rows 4:7)
-Ao1(4:7,  4:7)  = -ar * eye(4);
+Ao1(4:7,  4:7)  = -ar * eye(4) - 2 * dr * diag(wr_star);
 
 % z-dot  (rows 8:10)
 Ao1(8:10, 1:3)  = eye(3);
@@ -225,7 +230,7 @@ Ac1 = Ao1 - B1*K1*C1;   % Level-1 closed-loop matrix
 %   Partitioned as:  [ qe_vec dynamics  |  coupling to x1 ]
 %                    [ 0               |  Ao1             ]
 
-% Quaternion kinematics row (linearised):  dqe_vec ≈ (1/2)*I*w  at hover
+% Quaternion kinematics row (linearized):  dqe_vec ≈ (1/2)*I*w  at hover
 a212 = sym([1/2*eye(3), zeros(3,4), zeros(3,3), zeros(3,3), zeros(3,3)]);
 
 Ao1o2 = [ zeros(3,3), a212 ;
@@ -274,7 +279,7 @@ Bc1o2 = [ zeros(3,3)  ;
           zeros(3,3)  ;
           zeros(3,3)  ];
 
-% Output matrix: selects w from [qe_vec; x1]
+% Output matrix: selects qe_vec from [qe_vec; x1]
 Cc1o2 = [ eye(3), zeros(3), zeros(3,4), zeros(3,3), zeros(3,3), zeros(3,3) ];
 
 Ac1c2_CO = Ac1o2 - Bc1o2*Kpq*Cc1o2;

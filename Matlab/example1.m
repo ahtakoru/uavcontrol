@@ -1,30 +1,32 @@
-% EXAMPLE1  Behaviour of the Level-2 attitude loop near the boundary of
-%           Condition 1.
+% EXAMPLE1  Equilibrium and stability of the Level-2 attitude loop as rotor 2
+%           approaches the boundary of Condition 1.
 %
 % PURPOSE
 %   This script probes what happens to the Level-2 closed loop when the
-%   rotor geometry is placed right at the edge of Condition 1, rather than
-%   comfortably inside it.  The arm lengths below are chosen so that
-%   rotor 2 sits almost exactly at the mirror image of the midpoint of
-%   rotors 3 and 4,
+%   rotor geometry is moved right up to the edge of Condition 1. Rotor 2
+%   is placed at p2 = -[p; p], and p is swept towards the critical value
 %
-%       pcritic = (p3 + p4)/2,        p2 ~= -pcritic,
+%       pcritic = (p3 + p4)/2 = [87.0; 87.0] mm,
 %
-%   which is the degenerate configuration at which Condition 1 stops
-%   holding.  The offset between |p2| (0.0871 m) and |pcritic| (0.0870 m)
-%   is what places the design marginally on one side of the boundary; the
-%   script is meant to be re-run with that value nudged across pcritic to
-%   compare the two cases.
+%   at which Condition 1 stops holding.
 %
-%   The steps are:
-%     1. Load default UAV parameters and set the near-critical geometry.
-%     2. Validate the mixer and rotor geometry.
-%     3. Linearise the Level-2 closed-loop dynamics and check stability.
-%     4. Simulate the nonlinear system from a perturbed initial condition.
-%     5. Plot the quaternion vector part response.
+%   The thrust command is held at the nominal hover thrust T = uav.Thover
+%   (computed by the parameter file for the nominal geometry) for every p,
+%   and the controller uses the original PX4 gains.
 %
-% See also: SETDEFAULTPARAMS, CHECKGEOMETRY, CHECKMIXER,
-%           LINEARIZEDMATRICESLEVEL2, COMPUTELEVEL1EQPOINT, SIMULATELEVEL2
+%   For each actuator location p the script
+%     1. computes the zero-torque equilibrium rotor speeds wr* at thrust T,
+%     2. computes the steady-state PWM commands
+%            PWM* = (ar*wr* + dr*wr*²) / br,
+%     3. linearizes the Level-2 closed loop and checks stability,
+%   and prints the results as a table. Rows are marked "unstable" when the
+%   closed loop has an eigenvalue with non-negative real part, and
+%   "no equilibrium" when zero torque would need a negative squared rotor
+%   speed.
+%
+% See also: SETEXPERIMENTALPARAMS, COMPUTEHOVERTHRUST, COMPUTELEVEL1EQPOINT,
+%           LINEARIZEDMATRICESLEVEL2, CHECKGEOMETRY
+
 % -------------------------------------------------------------------------
 % Copyright (c) 2026 Ahmet Taha Koru
 % SPDX-License-Identifier: MIT
@@ -32,75 +34,94 @@
 
 clear;  clc;
 
-%% --- Load default parameters and override attitude gain -----------------
-uav        = setDefaultParams();
+%% --- Parameters and sweep ----------------------------------------------
+uav = setExperimentalParams();
 
-uav.xl1 = 0.348;   uav.xl2 = 0.0871;    uav.xl3 = 0.348;   uav.xl4 = 0.174;
-uav.yl1 = 0.348;   uav.yl2 = 0.0871;    uav.yl3 = 0.174;   uav.yl4 = 0.348;
+% Update back to original PX4 gains
+uav.kp_wx = 0.15; uav.ki_wx = 0.20; uav.kd_wx = 0.003;
+uav.kp_wy = 0.15; uav.ki_wy = 0.20; uav.kd_wy = 0.003;
+uav.kp_wz = 0.20; uav.ki_wz = 0.10; uav.kd_wz = 0.00;
+uav.Kpw = diag([uav.kp_wx, uav.kp_wy, uav.kp_wz]);
+uav.Kiw = diag([uav.ki_wx, uav.ki_wy, uav.ki_wz]);
+uav.Kdw = diag([uav.kd_wx, uav.kd_wy, uav.kd_wz]);
+
+% Thrust command: nominal hover thrust, held fixed over the sweep
+T = uav.Thover;
+
+% Rotors 1, 3 and 4 stay fixed; only rotor 2 moves
+uav.xl1 = 0.348;   uav.xl3 = 0.348;   uav.xl4 = 0.174;
+uav.yl1 = 0.348;   uav.yl3 = 0.174;   uav.yl4 = 0.348;
 
 uav.p1 = [ uav.xl1;  uav.yl1];
-uav.p2 = [-uav.xl2; -uav.yl2];
 uav.p3 = [ uav.xl3; -uav.yl3];
 uav.p4 = [-uav.xl4;  uav.yl4];
 
-% Critical point for Condition 1, and the margin by which p2 misses it.
-pcritic = (uav.p3 + uav.p4)/2;
-margin  = norm(uav.p2 + pcritic);     % 0 -> exactly on the boundary
-fprintf('  pcritic = [% .4f, % .4f] m\n', pcritic(1), pcritic(2));
-fprintf('  ||p2 + pcritic|| = %.2e m  (0 = boundary of Condition 1)\n\n', margin);
+p_list = [87.3, 87.2, 87.1, 87.0, 86.9];   % actuator location p  (mm)
 
-% Aerodynamic torque and thrust matrix  G (4×4)
-uav.G = [ -uav.ct*uav.yl1,  uav.ct*uav.yl2,  uav.ct*uav.yl3, -uav.ct*uav.yl4 ;
-    uav.ct*uav.xl1, -uav.ct*uav.xl2,  uav.ct*uav.xl3, -uav.ct*uav.xl4 ;
-    uav.cd,          uav.cd,         -uav.cd,         -uav.cd  ;
-    uav.ct,          uav.ct,          uav.ct,          uav.ct  ];
+nP       = numel(p_list);
+wr_star  = nan(nP, 4);      % equilibrium rotor speeds      (rad/s)
+PWM_star = nan(nP, 4);      % steady-state PWM commands
+status   = strings(nP, 1);  % "stable" / "unstable" / "no equilibrium"
 
-uav.Gtau = uav.G(1:3, :);   % torque allocation matrix  (3×4)
-uav.Gf   = uav.G(4,   :);   % thrust row                (1×4)
+for i = 1:nP
+    p = p_list(i) / 1000;   % mm -> m
 
-uav.wdmaxx = 10 * pi/180;   % (rad/s)
-uav.wdmaxy = 10 * pi/180;
-uav.wdmaxz = 10 * pi/180;
-uav.wdmax  = [uav.wdmaxx; uav.wdmaxy; uav.wdmaxz];
+    %% --- Rotor 2 at -[p; p] ---------------------------------------------
+    uav.xl2 = p;
+    uav.yl2 = p;
+    uav.p2  = [-uav.xl2; -uav.yl2];
 
+    % Aerodynamic torque and thrust matrix  G (4×4)
+    uav.G = [ -uav.ct*uav.yl1,  uav.ct*uav.yl2,  uav.ct*uav.yl3, -uav.ct*uav.yl4 ;
+               uav.ct*uav.xl1, -uav.ct*uav.xl2,  uav.ct*uav.xl3, -uav.ct*uav.xl4 ;
+               uav.cd,          uav.cd,         -uav.cd,         -uav.cd          ;
+               uav.ct,          uav.ct,          uav.ct,          uav.ct          ];
 
-%% --- Validate geometry and mixer ----------------------------------------
-checkGeometry(uav);
-checkMixer(uav);
-computeMinThrust(uav, 20);
-computeMaxThrust(uav, 20);
+    uav.Gtau = uav.G(1:3, :);   % torque allocation matrix  (3×4)
+    uav.Gf   = uav.G(4,   :);   % thrust row                (1×4)
 
-%% --- Operating point ----------------------------------------------------
-T  = 0.5;             % collective thrust  (N)
-qd = [1; 0; 0; 0];   % desired attitude quaternion  (identity → hover)
+    %% --- Equilibrium at thrust T ----------------------------------------
+    % Zero torque needs wr.^2 in the null space of Gtau. That direction has
+    % a negative entry exactly when the hover speeds wrhover of this
+    % geometry are complex; then no equilibrium exists at any thrust.
+    [~, wrhover] = computeHoverThrust(uav);
+    if ~isreal(wrhover)
+        status(i) = "no equilibrium";
+        continue
+    end
 
-%% --- Linearisation and stability analysis -------------------------------
-[~, ~, ~, ~, ~, ~, Ac1c2] = linearizedMatricesLevel2(uav, T);
+    [~, ~, wr] = computeLevel1EqPoint(uav, zeros(3,1), T, false);
+    wr(abs(wr) < 1e-6*max(abs(wr))) = 0;   % drop round-off at the Condition-1 boundary
 
-eigvals     = eig(Ac1c2);
-maxRealPart = max(real(eigvals));
+    wr_star(i, :)  = wr';
+    PWM_star(i, :) = (uav.ar/uav.br*wr + uav.dr/uav.br*wr.^2)';
 
-fprintf('  Closed-loop eigenvalue analysis:\n');
-fprintf('    max(Re(eig(Ac1c2))) = %.6f\n\n', maxRealPart);
+    %% --- Linearization and stability ------------------------------------
+    [~, ~, ~, ~, ~, ~, ~, ~, Ac1c2] = linearizedMatricesLevel2(uav, T);
 
-if maxRealPart < 0
-    fprintf('  [PASS] Equilibrium is exponentially stable.\n\n');
-else
-    fprintf('  [FAIL] Equilibrium is NOT exponentially stable.\n\n');
+    if max(real(eig(Ac1c2))) < 0
+        status(i) = "stable";
+    else
+        status(i) = "unstable";
+    end
 end
 
-%% --- Compute equilibrium state for initialisation -----------------------
-x1_star = computeLevel1EqPoint(uav, zeros(3,1), T);
+%% --- Print table --------------------------------------------------------
+fprintf('Equilibrium rotor speeds and PWM commands for different\n');
+fprintf('actuator locations (p in mm).\n\n');
 
-%% --- Initial condition: small quaternion perturbation around hover ------
-x2_init           = zeros(26, 1);
-x2_init(7:10)     = qd + [0.01; 0.01; 0.01; 0.01];
-x2_init(7:10)     = x2_init(7:10) / norm(x2_init(7:10));
-x2_init(11:end)   = x1_star;
+fprintf('%6s %7s %7s %7s %7s %7s %7s %7s %7s   %s\n', 'p', ...
+    'wr1*', 'wr2*', 'wr3*', 'wr4*', 'PWM1*', 'PWM2*', 'PWM3*', 'PWM4*', 'status');
+fprintf('%s\n', repmat('-', 1, 92));
 
-%% --- Simulate nonlinear dynamics ----------------------------------------
-tspan = [0, 10];   % simulation horizon  (s)
-[t, p, v, q, w, wr, z, wf, alpha] = simulateLevel2(uav, tspan, x2_init, qd, T);
-
-%% --- Plot quaternion vector part response --------------------------------
-plotLevel2Simulation(t, p, v, q, w, wr, z, wf, alpha, uav, qd, T);
+for i = 1:nP
+    if status(i) == "no equilibrium"
+        dashes = repmat({'-'}, 1, 8);
+        fprintf('%6.1f %7s %7s %7s %7s %7s %7s %7s %7s   %s\n', ...
+            p_list(i), dashes{:}, status(i));
+    else
+        fprintf('%6.1f %7.1f %7.1f %7.1f %7.1f %7.3f %7.3f %7.3f %7.3f   %s\n', ...
+            p_list(i), wr_star(i, :), PWM_star(i, :), status(i));
+    end
+end
+fprintf('\n');

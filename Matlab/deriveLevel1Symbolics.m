@@ -1,31 +1,36 @@
-% DERIVE_LEVEL1_SYMBOLICS  Symbolic derivation of the Level-1 angular-rate
-%                          control loop dynamics, compact form, and linearization.
+% DERIVELEVEL1SYMBOLICS  Symbolic derivation of the Level-1 angular-rate
+%                        control loop dynamics, compact form, and linearization.
 %
 % PURPOSE
 %   This script derives and verifies, in closed symbolic form:
-%     1. The nonlinear equations of motion  f(q, u)
-%     2. The compact affine form  f = fo1 - B1*K1*C1*q + B1T*T + B1w*wd
-%     3. The open-loop Jacobian  Ao1 = df_o1/dq |_{q*}
-%     4. The closed-loop Jacobian  Ac1 = df/dq   |_{q*}
-%     5. The analytic block-matrix form  myAo1  (matches Ao1 entry-by-entry)
+%     1. The nonlinear closed-loop dynamics  fc1(x1, wd, T)
+%     2. The compact affine form  fc1 = fo1 - B1*K1*C1*x1 + B1T*T + B1w*wd
+%     3. The open-loop Jacobian  Ao1 = d(fo1)/dx1 |_{x1*}
+%     4. The closed-loop Jacobian  Ac1 = d(fc1)/dx1 |_{x1*}
+%     5. The analytic block-matrix form  Ao1_block  (matches Ao1 entry-by-entry)
 %
-% STATE VECTOR  q (16×1)
-%   q = [ w        (3×1)  body angular rate           (rad/s)  ]
-%       [ wr       (4×1)  rotor speeds                (rad/s)  ]
-%       [ z        (3×1)  angular-rate integrator     (rad)    ]
-%       [ wf       (3×1)  filtered angular rate        (rad/s) ]
-%       [ alpha    (3×1)  angular acceleration         (rad/s²)]
+% STATE VECTOR  x1 (16×1)
+%   x1 = [ w        (3×1)  body angular rate           (rad/s)  ]
+%        [ wr       (4×1)  rotor speeds                (rad/s)  ]
+%        [ z        (3×1)  angular-rate integrator     (rad)    ]
+%        [ wf       (3×1)  filtered angular rate       (rad/s)  ]
+%        [ alpha    (3×1)  angular acceleration        (rad/s²) ]
 %
-% VERIFICATION CHECKS (uncomment to run)
+% ROTOR MODEL
+%   dwr = -ar*wr + br*PWM - dr*wr²     (dr: aerodynamic load coefficient)
+%   so the wr-block of Ao1 is  -ar*I - 2*dr*diag(wr*)
+%
+% VERIFICATION CHECKS (run automatically, results printed to console)
 %   fc1 - f_compact = 0          compact form correctness
-%   Ac1 - (Ao1 - B1*K1*C1) = 0  closed-loop Jacobian identity
+%   Ac1 - (Ao1 - B1*K1*C1) = 0   closed-loop Jacobian identity
 %   Ao1 - Ao1_block = 0          analytic block form correctness
 %
 % DEPENDENCIES
 %   Symbolic Math Toolbox
-%   QuaternionTools.skew()  (local utility — see toolbox)
+%   Tools.skew()
 %
-% See also: LEVEL1_COMPACT_FORMS, COMPUTE_EQ_POINT, ILMI_SOFB
+% See also: DERIVELEVEL2SYMBOLICS, LINEARIZEDMATRICESLEVEL1, COMPUTELEVEL1EQPOINT,
+%           DESIGNLEVEL1CONTROLLERILMI
 
 % --------------------------------------------------------------------------
 % Copyright (c) 2024 controlUAV contributors
@@ -41,7 +46,7 @@ syms wx wy wz wr1 wr2 wr3 wr4 real
 
 % UAV physical parameters
 syms Jxx Jyy Jzz Jxy Jxz Jyz real
-syms ct cd ar br                   real
+syms ct cd ar br dr          real
 
 % Rotor geometry (moment arms)
 syms xl1 xl2 xl3 xl4 real
@@ -120,7 +125,7 @@ M = [ -m11,  m12,  m13, m14 ;
 M_w = M(:, 1:3);   % torque columns
 M_T = M(:, 4);     % thrust column
 
-%% --- Control law  (u = -K1 * C1 * q + feedforward) ----------------------
+%% --- Control law  (u = -K1 * C1 * x1 + feedforward) ---------------------
 taudx = -kp_wx*(wx - wdx) - ki_wx*zx - kd_wx*alphax;
 taudy = -kp_wy*(wy - wdy) - ki_wy*zy - kd_wy*alphay;
 taudz = -kp_wz*(wz - wdz) - ki_wz*zz - kd_wz*alphaz;
@@ -129,7 +134,7 @@ PWM = M * [taudx; taudy; taudz; T];
 
 %% --- Nonlinear dynamics  f_{c1}(x1, wd, T) -------------------------------
 dw    = inv(J) * (cross(-w, J*w) + Gtau*wr.^2);
-dwr   = -ar*wr + br*PWM;
+dwr   = -ar*wr + br*PWM - dr*wr.^2;
 dz    = w - wd;
 dwf   = alpha;
 dalpha = -wc^2*wf - sqrt(sym(2))*wc*alpha + wc^2*w;   % 2nd-order Butterworth
@@ -138,16 +143,16 @@ fc1 = [dw; dwr; dz; dwf; dalpha];
 
 %% --- Compact form --------------------------------------------------------
 %
-%   fc1 = fo1 - B1*K1*C1*q + B1T*T + B1w*wd
+%   fc1 = fo1 - B1*K1*C1*x1 + B1T*T + B1w*wd
 %
 %   fo1  : uncontrolled (open-loop) drift
-%   B1   : input matrix for rotor-speed commands
+%   B1   : input matrix for the feedback torque demand  -K1*C1*x1
 %   B1w  : feedforward matrix for reference angular rate
 %   B1T  : feedforward vector for thrust T
 
 fo1 = [ inv(J) * (cross(-w, J*w) + Gtau*wr.^2) ;   % dw    (open-loop)
-       -ar*wr                              ;   % dwr   (open-loop)
-        w                                  ;   % dz    (reference subtracted below)
+       -ar*wr - dr*wr.^2                   ;   % dwr   (open-loop)
+        w                                  ;   % dz    (-wd enters through B1w)
         alpha                              ;   % dwf
        -wc^2*wf - sqrt(sym(2))*wc*alpha + wc^2*w ];  % dalpha
 
@@ -171,7 +176,7 @@ else
     disp(residual_compact);
 end
 
-%% --- Equilibrium point  q* ----------------------------------------------
+%% --- Equilibrium point  x1*  (stored as q_star) -------------------------
 w_star     = wd;
 wr_star    = [wr1_star; wr2_star; wr3_star; wr4_star];
 z_star     = [zx_star;  zy_star;  zz_star];
@@ -183,11 +188,11 @@ q_star = [w_star; wr_star; z_star; wf_star; alpha_star];
 %% --- Linearization ------------------------------------------------------
 fprintf('Computing Jacobians (this may take a moment) ...\n');
 
-% Open-loop Jacobian  Ao1 = d(fo1)/dq |_{q*}
+% Open-loop Jacobian  Ao1 = d(fo1)/dx1 |_{x1*}
 JAo1 = simplify(jacobian(fo1, x1));
 Ao1  = subs(JAo1, x1, q_star);
 
-% Closed-loop Jacobian  Ac1 = df/dq |_{q*}
+% Closed-loop Jacobian  Ac1 = d(fc1)/dx1 |_{x1*}
 JAc1 = simplify(jacobian(fc1, x1));
 Ac1  = subs(JAc1, x1, q_star);
 
@@ -203,16 +208,16 @@ end
 
 %% --- Analytic block-matrix form of Ao1 ----------------------------------
 %
-%   Built entry-by-entry for use in LEVEL1_COMPACT_FORMS (numeric version).
+%   Built entry-by-entry; the numeric version is in LINEARIZEDMATRICESLEVEL1.
 
 Ao1_block = sym(zeros(16, 16));
 
 % w-dot  (rows 1:3)
-Ao1_block(1:3,  1:3)  = J \ (QuaternionTools.skew(J*wd) - QuaternionTools.skew(wd)*J);
+Ao1_block(1:3,  1:3)  = J \ (Tools.skew(J*wd) - Tools.skew(wd)*J);
 Ao1_block(1:3,  4:7)  = 2 * (J \ Gtau) * diag(wr_star);
 
 % wr-dot  (rows 4:7)
-Ao1_block(4:7,  4:7)  = -ar * eye(4);
+Ao1_block(4:7,  4:7)  = -ar * eye(4) - 2 * dr * diag(wr_star);
 
 % z-dot  (rows 8:10)
 Ao1_block(8:10, 1:3)  = eye(3);

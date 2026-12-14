@@ -38,7 +38,7 @@ function plotLevel2Simulation(t, p, v, q, w, wr, z, wf, alpha, uav, qd, T)
 %   [t, p, v, q, w, wr, z, wf, alpha] = simulateLevel2(uav, [0 10], x2_init, qd, 0.5);
 %   plotLevel2(t, p, v, q, w, wr, z, wf, alpha, uav, qd, T);
 %
-% See also: SIMULATELEVEL2, SETDEFAULTPARAMS, QUATERNIONTOOLS
+% See also: SIMULATELEVEL2, SETDEFAULTPARAMS, TOOLS
 
 % -------------------------------------------------------------------------
 % Copyright (c) 2026 Ahmet Taha Koru
@@ -60,8 +60,8 @@ function plotLevel2Simulation(t, p, v, q, w, wr, z, wf, alpha, uav, qd, T)
         qk = qk / norm(qk);
 
         % Level 2: attitude error -> desired body rate
-        qe  = QuaternionTools.multiplication(QuaternionTools.inverse(qd), qk);
-        wdk = -uav.Kpq * QuaternionTools.sign(qe(1)) * QuaternionTools.imag(qe);
+        qe  = Tools.multiplication(Tools.inverse(qd), qk);
+        wdk = -uav.Kpq * Tools.sign(qe(1)) * Tools.imag(qe);
         wdk = min(max(wdk, -uav.wdmax), uav.wdmax);
         wd(k,:) = wdk.';
 
@@ -79,8 +79,8 @@ function plotLevel2Simulation(t, p, v, q, w, wr, z, wf, alpha, uav, qd, T)
     tl = tiledlayout(2, 2, 'TileSpacing', 'compact', 'Padding', 'compact');
     title(tl, 'Level-2 Attitude Control Simulation');
 
-    c3 = lines(3);      % colour order for 3-component signals
-    c4 = lines(4);      % colour order for 4-component signals
+    c3 = lines(3);      % color order for 3-component signals
+    c4 = lines(4);      % color order for 4-component signals
     ax = gobjects(4,1);
 
     %% --- (1) Quaternion --------------------------------------------------

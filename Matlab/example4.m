@@ -42,11 +42,11 @@ fprintf('=== Level-1 Controller Design (Inner Loop) ===\n');
 
 [Ao1, B1, C1, ~, ~] = linearizedMatricesLevel1(uav, wd, T);
 
-Q1 = blkdiag(0.1   * eye(3), ...   % w      penalty
-             1e-6  * eye(4), ...   % wr     penalty
-             0.005 * eye(3), ...   % z      penalty
-             1e-6  * eye(3), ...   % wf     penalty
-             1e-6  * eye(3));      % alpha  penalty
+Q1 = blkdiag(0.1  * eye(3), ...   % w      penalty
+             1e-6 * eye(4), ...   % wr     penalty
+             1e-3 * eye(3), ...   % z      penalty
+             1e-6 * eye(3), ...   % wf     penalty
+             1e-6 * eye(3));      % alpha  penalty
 
 K1 = designLevel1ControllerILMI(Ao1, -B1, C1, Q1, true);
 
@@ -65,12 +65,12 @@ uav.Kdw = diag([uav.kd_wx, uav.kd_wy, uav.kd_wz]);
 %% --- Level-2: outer loop design -----------------------------------------
 fprintf('=== Level-2 Controller Design (Outer Loop) ===\n');
 
-[~, ~, ~, Ac1o2, Bc1o2, Cc1o2, ~] = linearizedMatricesLevel2(uav, T);
+[~, ~, ~, ~, Ac1o2, Bc1o2, Cc1o2] = linearizedMatricesLevel2(uav, T);
 
 Q2 = blkdiag(1      * eye(3), ...   % qe_vec  penalty
-             0.1    * eye(3), ...   % w       penalty
-             0.0001 * eye(4), ...   % wr      penalty
-             0.0001 * eye(3), ...   % z       penalty
+             1e-6   * eye(3), ...   % w       penalty
+             1e-6   * eye(4), ...   % wr      penalty
+             1e-6   * eye(3), ...   % z       penalty
              1e-6   * eye(3), ...   % wf      penalty
              1e-6   * eye(3));      % alpha   penalty
 
@@ -84,11 +84,19 @@ uav.kp_q2 = Kpq(2,2);
 uav.kp_q3 = Kpq(3,3);
 uav.Kpq   = Kpq;
 
-computeMinThrust(uav, 20);
-computeMaxThrust(uav, 20);
-
 %% --- Simulation setup ---------------------------------------------------
-qd = [0.8535534; 0.3535534; 0.3535534; 0.1464466 ];
+% Set qd to phi = 45 deg, theta = 45 deg, yaw = 90 deg in ZYX-rot
+%   qd = qz(psi) ⊗ qy(theta) ⊗ qx(phi)  =  [0.7071; 0; 0.5; 0.5]
+phi   = deg2rad(30);    % roll
+theta = deg2rad(30);    % pitch
+psi   = deg2rad(0);    % yaw
+
+qx = [cos(phi/2);   sin(phi/2); 0;            0         ];
+qy = [cos(theta/2); 0;          sin(theta/2); 0         ];
+qz = [cos(psi/2);   0;          0;            sin(psi/2)];
+
+qd = Tools.multiplication(Tools.multiplication(qz, qy), qx);
+
 qd = qd / norm(qd);   % normalize to unit quaternion
 
 q0 = [1; 0; 0; 0];    % initial attitude: hover (identity quaternion)
@@ -102,30 +110,6 @@ x2_init(7:10)   = q0;
 x2_init(11:end) = x1_star;
 
 %% --- Simulate nonlinear closed-loop dynamics ----------------------------
-tspan = 0:0.001:1;   % simulation horizon  (s)
+tspan = 0:0.001:5;   % simulation horizon  (s)
 [t, p, v, q, w, wr, z, wf, alpha] = simulateLevel2(uav, tspan, x2_init, qd, T);
-
-%% --- Plot: quaternion response ------------------------------------------
-clf;
-
-subplot(2, 1, 1);
-plot(t, q, 'LineWidth', 1.5);
-hold on;
-plot(t, repmat(qd', length(t), 1), '--k', 'LineWidth', 1.0);
-hold off;
-xlabel('Time (s)');
-ylabel('Quaternion q');
-title('Attitude Response — Quaternion');
-legend('q_0', 'q_1', 'q_2', 'q_3', ...
-       'q_{d,0}', 'q_{d,1}', 'q_{d,2}', 'q_{d,3}', ...
-       'Location', 'best');
-grid on;
-
-%% --- Plot: angular rate response ----------------------------------------
-subplot(2, 1, 2);
-plot(t, w, 'LineWidth', 1.5);
-xlabel('Time (s)');
-ylabel('Angular rate (rad/s)');
-title('Angular Rate Response');
-legend('\omega_x', '\omega_y', '\omega_z', 'Location', 'best');
-grid on;
+plotLevel2Simulation(t, p, v, q, w, wr, z, wf, alpha, uav, qd, T)

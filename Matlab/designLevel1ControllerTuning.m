@@ -4,19 +4,21 @@ function designLevel1ControllerTuning(uav)
 %   gainTuningGUI()
 %
 %   Launches a graphical interface for tuning the Level-1 angular-rate PID
-%   gains and visualizing the closed-loop eigenvalues of Ac1 across five
+%   gains and visualizing the closed-loop eigenvalues of Ac1 across six
 %   operating conditions simultaneously.
 %
-% OPERATING CONDITIONS (one per eigenvalue plot)
-%   1. wd = -wdmax,  T = Tmin
-%   2. wd = -wdmax,  T = Tmax
-%   3. wd =  0,      T = Thover
-%   4. wd = +wdmax,  T = Tmin
-%   5. wd = +wdmax,  T = Tmax
+% OPERATING CONDITIONS (one eigenvalue plot each, 2 x 3 grid)
+%   (1,1) wd = 0,      T = Tmin     (1,2) wd = 0,      T = Thover     (1,3) wd = 0,      T = Tmax
+%   (2,1) wd = wdmax,  T = Tmin     (2,2) wd = wdmax,  T = Thover     (2,3) wd = wdmax,  T = Tmax
 %
 % USAGE
 %   - Edit the nine gain boxes (Kp, Ki, Kd for x, y, z axes).
 %   - Press "Update Gains" to apply gains and refresh all eigenvalue plots.
+%   - Each plot shows, for the eigenvalues left after dropping the fixed
+%     rotor mode (-ar) and the N_DROP = 6 leftmost (filter modes), the
+%     worst damping ratio zeta_min and the slowest decay rate -max(Re),
+%     green when they meet the target damping / decay, red when not.
+%     Dropped eigenvalues are drawn as gray circles.
 %   - Edit plot settings and press "Update View" to adjust axis limits and
 %     overlay target damping / decay lines.
 %
@@ -31,25 +33,30 @@ function designLevel1ControllerTuning(uav)
 % SPDX-License-Identifier: MIT
 % -------------------------------------------------------------------------
 
-    %% --- Initialization -------------------------------------------------
-    uav.Tmin = computeMinThrustWorstCase(uav, 30);
-
     %% --- Operating condition definitions --------------------------------
+    % Rows fill the 2 x 3 plot grid row by row, left to right:
+    % rows 1-3 -> top row (wd = 0), rows 4-6 -> bottom row (wd = wdmax).
     conditions = {
-        '-wdmax / Tmin',   -uav.wdmax,  uav.Tmin   ;
-        '-wdmax / Tmax',   -uav.wdmax,  uav.Tmax   ;
-        ' 0     / Thover',  zeros(3,1), uav.Thover  ;
-        '+wdmax / Tmin',    uav.wdmax,  uav.Tmin   ;
-        '+wdmax / Tmax',    uav.wdmax,  uav.Tmax   ;
+        '0 / Tmin',         zeros(3,1),  uav.Tmin    ;
+        '0 / Thover',       zeros(3,1),  uav.Thover  ;
+        '0 / Tmax',         zeros(3,1),  uav.Tmax    ;
+        'wdmax / Tmin',     uav.wdmax,   uav.Tmin    ;
+        'wdmax / Thover',   uav.wdmax,   uav.Thover  ;
+        'wdmax / Tmax',     uav.wdmax,   uav.Tmax    ;
     };
 
     nCond = size(conditions, 1);
 
+    % Eigenvalues left out of the damping / decay readout on each plot:
+    % the fixed collective rotor mode at -ar and the N_DROP leftmost of the
+    % rest (Butterworth filter modes, two per axis)
+    N_DROP = 6;
+
     %% --- Default view settings ------------------------------------------
-    viewSettings.xlim        = [-150,  0  ];
-    viewSettings.ylim        = [-150,  150 ];
+    viewSettings.xlim        = [-20,  0  ];
+    viewSettings.ylim        = [-20,  20 ];
     viewSettings.damping      = 0.707;
-    viewSettings.decay        = 0.1;
+    viewSettings.decay        = 0.5;
     viewSettings.showDamping  = true;
     viewSettings.showDecay    = true;
 
@@ -277,8 +284,18 @@ function designLevel1ControllerTuning(uav)
                 [~, ~, ~, ~, Ac1] = linearizedMatricesLevel1(uav, wd, T);
                 ev = eig(Ac1);
 
-                % Eigenvalue scatter
-                plot(ax, real(ev), imag(ev), 'b.', 'MarkerSize', 16);
+                % Kept eigenvalues: worst damping ratio and slowest decay rate
+                isKept  = keptEigenvalues(ev, uav.ar, N_DROP);
+                evK     = ev(isKept);
+                zetaK   = -real(evK) ./ abs(evK);
+                zetaK(abs(evK) < 1e-9) = 0;      % eigenvalue at the origin
+                zetaMin = min(zetaK);
+                decay   = -max(real(evK));
+
+                % Eigenvalue scatter: kept (blue), dropped and fixed (gray)
+                plot(ax, real(ev(~isKept)), imag(ev(~isKept)), 'o', ...
+                    'Color', [0.6, 0.6, 0.6], 'MarkerSize', 5);
+                plot(ax, real(evK), imag(evK), 'b.', 'MarkerSize', 16);
 
                 % Imaginary axis
                 xline(ax, 0, 'k--', 'LineWidth', 0.8);
@@ -301,7 +318,7 @@ function designLevel1ControllerTuning(uav)
                     xLim  = viewSettings.xlim;
                     rMax  = max(abs([xLim, yLim])) * 2;
                     % Upper and lower cone boundary lines through origin
-                    slope = tan(pi/2 - theta);   % Im/Re ratio at angle theta
+                    slope = tan(theta);   % Im/Re ratio at angle theta
                     xPts  = [0, -rMax];
                     plot(ax, xPts,  slope * (-xPts), ...
                         'Color', [0.7, 0.1, 0.7],    ...
@@ -331,6 +348,20 @@ function designLevel1ControllerTuning(uav)
                 title(ax, sprintf('%s  [%s]', conditions{k,1}, labelStr), ...
                     'Color', labelColor, 'FontSize', 9);
 
+                % Damping / decay readout of the kept eigenvalues
+                % (green: meets the target in Plot Settings, red: misses it)
+                okColor  = [0.1, 0.55, 0.1];
+                badColor = [0.8, 0.1, 0.1];
+                zColor   = okColor;
+                sColor   = okColor;
+                if zetaMin < viewSettings.damping, zColor = badColor; end
+                if decay   < viewSettings.decay,   sColor = badColor; end
+                text(ax, 0.03, 0.97, { ...
+                    sprintf('\\color[rgb]{%.2f %.2f %.2f}damping \\zeta_{min} = %.3f', zColor, zetaMin), ...
+                    sprintf('\\color[rgb]{%.2f %.2f %.2f}decay \\sigma = %.3f 1/s', sColor, decay)}, ...
+                    'Units', 'normalized', 'VerticalAlignment', 'top', ...
+                    'FontSize', 9, 'BackgroundColor', 'w', 'EdgeColor', [0.7, 0.7, 0.7]);
+
             catch ME
                 title(ax, sprintf('%s  [ERROR]', conditions{k,1}), ...
                     'Color', [0.8, 0.1, 0.1], 'FontSize', 9);
@@ -347,4 +378,19 @@ function designLevel1ControllerTuning(uav)
         end
     end
 
+end
+
+
+function isKept = keptEigenvalues(ev, ar, nDrop)
+% KEPTEIGENVALUES  Logical mask of the eigenvalues kept for the damping /
+% decay readout. Drops the fixed collective rotor mode (exactly -ar at every
+% operating point, no gain moves it: the eigenvalue closest to -ar) and the
+% nDrop leftmost of the rest.
+    isKept    = true(size(ev));
+    [~, iFix] = min(abs(ev + ar));
+    isKept(iFix) = false;
+
+    free       = find(isKept);
+    [~, order] = sort(real(ev(free)), 'ascend');
+    isKept(free(order(1:min(nDrop, numel(free))))) = false;
 end

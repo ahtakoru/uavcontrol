@@ -25,9 +25,11 @@ function uav = setDefaultParams()
 %     .ct                        thrust coefficient            (N·s²/rad²)
 %     .cd                        drag-torque coefficient       (N·m·s²/rad²)
 %
-%   ACTUATOR MODEL  (first-order rotor dynamics: dwr = -ar*wr + br*PWM)
+%   ACTUATOR MODEL  (rotor dynamics: dwr = -ar*wr + br*PWM - dr*wr^2)
 %     .ar                        rotor pole                    (rad/s)
 %     .br                        rotor input gain              (rad/s per unit)
+%     .dr                        aerodynamic load coefficient  (1/rad)
+%     .wrmax                     maximum rotor speed (PWM = 1) (rad/s)
 %
 %   ROTOR GEOMETRY  (moment arms in body x-y plane)
 %     .xl1–.xl4                  x-axis moment arms            (m)
@@ -63,7 +65,7 @@ function uav = setDefaultParams()
 %     .wdmax                     (3×1) collected rate limit vector
 %
 %   THRUST LIMITS
-%     .Tmin, .Tmax               collective thrust bounds       (N or normalised)
+%     .Tmin, .Tmax               collective thrust bounds       (N or normalized)
 %
 % EXAMPLE
 %   uav = set_parameters();
@@ -78,9 +80,11 @@ function uav = setDefaultParams()
 % -------------------------------------------------------------------------
 
 %% --- Inertia -------------------------------------------------------------
-uav.Jxx =  21.7e-3;   % (kg·m²)
-uav.Jyy =  21.7e-3;
-uav.Jzz =  40.0e-3;
+% Composite inertia of the X500 base link and its four rotors about the
+% combined center of mass (base link alone: 21.7e-3, 21.7e-3, 40.0e-3).
+uav.Jxx =  23.89e-3;  % (kg·m²)
+uav.Jyy =  23.89e-3;
+uav.Jzz =  44.00e-3;
 uav.Jxy =  0;
 uav.Jxz =  0;
 uav.Jyz =  0;
@@ -89,11 +93,16 @@ uav.m   =  2.0643;    % total mass (kg)
 
 %% --- Aerodynamic coefficients -------------------------------------------
 uav.ct  =  8.55e-6;   % thrust coefficient        (N·s²/rad²)
-uav.cd  =  1.37e-6;   % drag-torque coefficient   (N·m·s²/rad²)
+uav.cd  =  1.368e-7;  % drag-torque coefficient   (N·m·s²/rad²)
+                      % = motorConstant * momentConstant = 8.54858e-6 * 0.016
 
-%% --- Actuator model  (first-order: dwr = -ar*wr + br*PWM) ---------------
+%% --- Actuator model  (dwr = -ar*wr + br*PWM - dr*wr^2) -------------------
 uav.ar  =  80;
 uav.br  =  1000 * uav.ar;
+uav.dr  =  0;         % aerodynamic load coefficient (1/rad)
+
+% maximum rotor speed: steady state of the rotor model at PWM = 1 (rad/s)
+uav.wrmax = 2*uav.br/(uav.ar + sqrt( uav.ar^2 + 4*uav.br*uav.dr ));
 
 %% --- Rotor geometry (moment arms) ----------------------------------------
 uav.xl1 = 0.174;   uav.xl2 = 0.174;   uav.xl3 = 0.174;   uav.xl4 = 0.174;
@@ -121,7 +130,7 @@ uav.kp_q2 = 4.0;
 uav.kp_q3 = 2.8;
 
 %% --- Butterworth filter cut-off frequency --------------------------------
-uav.wc = 2*pi*20;    % 20 Hz  (rad/s)
+uav.wc = 2*pi*30;    % 20 Hz  (rad/s)
 
 %% --- Angular rate reference limits --------------------------------------
 uav.wdmaxx = 220 * pi/180;   % (rad/s)
@@ -129,9 +138,6 @@ uav.wdmaxy = 220 * pi/180;
 uav.wdmaxz = 200 * pi/180;
 uav.wdmax  = [uav.wdmaxx; uav.wdmaxy; uav.wdmaxz];
 
-%% --- Thrust limits -------------------------------------------------------
-uav.Tmin = 0;
-uav.Tmax = 1;
 
 %% --- Derived composite matrices -----------------------------------------
 
@@ -163,5 +169,12 @@ uav.Kpw = diag([uav.kp_wx, uav.kp_wy, uav.kp_wz]);
 uav.Kiw = diag([uav.ki_wx, uav.ki_wy, uav.ki_wz]);
 uav.Kdw = diag([uav.kd_wx, uav.kd_wy, uav.kd_wz]);
 uav.Kpq = diag([uav.kp_q1, uav.kp_q2, uav.kp_q3]);
+
+%% --- Thrust limits -------------------------------------------------------
+uav.wrmax = 2*uav.br/(uav.ar + sqrt( uav.ar^2 + 4*uav.br*uav.dr ));
+uav.Tmin = computeMinThrust(uav, 40, false) + 1e-3;
+uav.Tmax = computeMaxThrust(uav, 40, false) - 1e-3;
+
+uav.Thover = computeHoverThrust(uav);
 
 end

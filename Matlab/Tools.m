@@ -1,6 +1,6 @@
-classdef QuaternionTools
-% QUATERNIONTOOLS  Static utility class for unit-quaternion arithmetic and
-%                  related geometric operations.
+classdef Tools
+% TOOLS  Static utility class for unit-quaternion arithmetic and
+%        related geometric operations.
 %
 % CONVENTION
 %   Quaternions are represented as (4×1) column vectors:
@@ -9,20 +9,21 @@ classdef QuaternionTools
 %   (imaginary) part. Unit quaternions satisfy norm(q) = 1.
 %
 % METHODS
-%   QuaternionTools.rotationMatrix(q)    — quaternion → (3×3) rotation matrix
-%   QuaternionTools.multiplication(q, p) — Hamilton product  q ⊗ p
-%   QuaternionTools.conjugate(q)         — quaternion conjugate  q*
-%   QuaternionTools.norm(q)              — quaternion norm  ||q||
-%   QuaternionTools.inverse(q)           — quaternion inverse  q^{-1}
-%   QuaternionTools.imag(q)              — extract vector part  [q1; q2; q3]
-%   QuaternionTools.embed(w)             — embed 3-vector as pure quaternion  [0; w]
-%   QuaternionTools.sign(q0)             — sign of scalar part  (±1)
-%   QuaternionTools.skew(v)              — (3×3) skew-symmetric matrix of v
+%   Tools.rotationMatrix(q)    — quaternion → (3×3) rotation matrix
+%   Tools.multiplication(q, p) — Hamilton product  q ⊗ p
+%   Tools.conjugate(q)         — quaternion conjugate  q*
+%   Tools.norm(q)              — quaternion norm  ||q||
+%   Tools.inverse(q)           — quaternion inverse  q^{-1}
+%   Tools.imag(q)              — extract vector part  [q1; q2; q3]
+%   Tools.embed(w)             — embed 3-vector as pure quaternion  [0; w]
+%   Tools.sign(q0)             — sign of scalar part  (±1)
+%   Tools.skew(v)              — (3×3) skew-symmetric matrix of v
+%   Tools.orientation(u, v, w) — 2-D orientation determinant of points u, v, w
 %
 % EXAMPLE
-%   q = [1; 0; 0; 0];                        % identity quaternion
-%   R = QuaternionTools.rotationMatrix(q);    % should return eye(3)
-%   p = QuaternionTools.multiplication(q, q); % should return q
+%   q = [1; 0; 0; 0];               % identity quaternion
+%   R = Tools.rotationMatrix(q);    % should return eye(3)
+%   p = Tools.multiplication(q, q); % should return q
 %
 % REFERENCE
 %   Shuster, M. D. (1993). A survey of attitude representations.
@@ -40,7 +41,7 @@ classdef QuaternionTools
         function R = rotationMatrix(q)
         % ROTATIONMATRIX  Convert a unit quaternion to a rotation matrix.
         %
-        %   R = QuaternionTools.rotationMatrix(q)
+        %   R = Tools.rotationMatrix(q)
         %
         %   INPUT
         %     q  - (4×1) unit quaternion  [q0; q1; q2; q3]
@@ -59,7 +60,7 @@ classdef QuaternionTools
         function y = multiplication(q, p)
         % MULTIPLICATION  Hamilton product of two quaternions  y = q ⊗ p.
         %
-        %   y = QuaternionTools.multiplication(q, p)
+        %   y = Tools.multiplication(q, p)
         %
         %   INPUT
         %     q, p  - (4×1) quaternions  [q0; q1; q2; q3]
@@ -77,7 +78,7 @@ classdef QuaternionTools
         function qBar = conjugate(q)
         % CONJUGATE  Quaternion conjugate  q* = [q0; -q1; -q2; -q3].
         %
-        %   qBar = QuaternionTools.conjugate(q)
+        %   qBar = Tools.conjugate(q)
         %
         %   INPUT
         %     q     - (4×1) quaternion
@@ -92,7 +93,7 @@ classdef QuaternionTools
         function n = norm(q)
         % NORM  Euclidean norm of a quaternion  ||q|| = sqrt(q0²+q1²+q2²+q3²).
         %
-        %   n = QuaternionTools.norm(q)
+        %   n = Tools.norm(q)
         %
         %   INPUT
         %     q  - (4×1) quaternion
@@ -106,7 +107,7 @@ classdef QuaternionTools
         function qInv = inverse(q)
         % INVERSE  Quaternion inverse  q^{-1} = q* / ||q||².
         %
-        %   qInv = QuaternionTools.inverse(q)
+        %   qInv = Tools.inverse(q)
         %
         %   For unit quaternions  q^{-1} = q*  (conjugate suffices).
         %
@@ -116,13 +117,13 @@ classdef QuaternionTools
         %   OUTPUT
         %     qInv  - (4×1) inverse quaternion
 
-            qInv = QuaternionTools.conjugate(q) / QuaternionTools.norm(q)^2;
+            qInv = Tools.conjugate(q) / Tools.norm(q)^2;
         end
 
         function qImag = imag(q)
         % IMAG  Extract the vector (imaginary) part of a quaternion.
         %
-        %   qImag = QuaternionTools.imag(q)
+        %   qImag = Tools.imag(q)
         %
         %   INPUT
         %     q      - (4×1) quaternion  [q0; q1; q2; q3]
@@ -136,7 +137,7 @@ classdef QuaternionTools
         function qEmbed = embed(w)
         % EMBED  Embed a 3-vector as a pure quaternion  [0; w].
         %
-        %   qEmbed = QuaternionTools.embed(w)
+        %   qEmbed = Tools.embed(w)
         %
         %   INPUT
         %     w       - (3×1) vector
@@ -150,7 +151,7 @@ classdef QuaternionTools
         function s = sign(q0)
         % SIGN  Sign of the scalar part of a quaternion  (±1).
         %
-        %   s = QuaternionTools.sign(q0)
+        %   s = Tools.sign(q0)
         %
         %   Used to enforce the canonical hemisphere convention (q0 >= 0),
         %   which ensures a unique quaternion representation per rotation.
@@ -171,7 +172,7 @@ classdef QuaternionTools
         function S = skew(v)
         % SKEW  Skew-symmetric (cross-product) matrix of a 3-vector.
         %
-        %   S = QuaternionTools.skew(v)
+        %   S = Tools.skew(v)
         %
         %   For any vector u:  S*u = cross(v, u)
         %
@@ -187,6 +188,27 @@ classdef QuaternionTools
             S = [    0, -v(3),  v(2) ;
                   v(3),     0, -v(1) ;
                  -v(2),  v(1),     0 ];
+        end
+
+        function O = orientation(u, v, w)
+        % ORIENTATION  Orientation determinant of three points in the plane.
+        %
+        %   O = Tools.orientation(u, v, w)
+        %
+        %   Uses only the first two components (x, y) of each input.
+        %   O > 0 if (u, v, w) are in counter-clockwise order, O < 0 if
+        %   clockwise, and O = 0 if collinear. |O| is twice the area of
+        %   the triangle u-v-w.
+        %
+        %   INPUT
+        %     u, v, w  - vectors with at least two components  [x; y; ...]
+        %
+        %   OUTPUT
+        %     O        - scalar  det([1 u1 u2; 1 v1 v2; 1 w1 w2])
+
+            O = det([ 1, u(1), u(2) ;
+                      1, v(1), v(2) ;
+                      1, w(1), w(2) ]);
         end
 
     end
