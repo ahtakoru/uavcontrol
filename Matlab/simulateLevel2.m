@@ -117,7 +117,7 @@ function dx = quadODE(t, x, uav, qd, T) %#ok<INUSL>
 
     %% --- Nonlinear equations of motion ----------------------------------
     dp     = v;
-    dv     = -Tools.rotationMatrix(q) * f * [0; 0; 1] + uav.m * g * [0; 0; 1];
+    dv     = -Tools.rotationMatrix(q) * f * [0; 0; 1] / uav.m +  g * [0; 0; 1];
     dq     = 0.5 * Tools.multiplication(q, Tools.embed(w));
     dw     = uav.J \ (cross(-w, uav.J*w) + tau);
     dwr    = -uav.ar * wr + uav.br * PWM - uav.dr * wr.^2;
